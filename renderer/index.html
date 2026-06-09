@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audio Jack Tester</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./renderer.js" defer></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <div>
+          <h1>Audio Jack Tester</h1>
+          <p>Direct 3.5mm input and output checks without changing system defaults.</p>
+        </div>
+        <div class="route-badge">Direct device routing</div>
+      </header>
+
+      <section class="status-note" aria-label="System audio safety note">
+        This app does not change your system audio. YouTube, meetings, and other apps keep using your normal devices.
+      </section>
+
+      <section class="control-band devices-band" aria-labelledby="devices-heading">
+        <div class="band-heading">
+          <div>
+            <h2 id="devices-heading">Devices</h2>
+            <p id="deviceSummary">Scanning for audio devices...</p>
+          </div>
+          <button id="refreshDevices" class="secondary-button" type="button">Refresh devices</button>
+        </div>
+
+        <div class="device-grid">
+          <label class="field">
+            <span>Input device</span>
+            <select id="inputDevice"></select>
+          </label>
+
+          <label class="field">
+            <span>Output device</span>
+            <select id="outputDevice"></select>
+          </label>
+        </div>
+      </section>
+
+      <section class="control-band" aria-labelledby="output-heading">
+        <div class="band-heading">
+          <div>
+            <h2 id="output-heading">Output Test</h2>
+            <p id="toneRoute">Tone route: selected output only.</p>
+          </div>
+          <button id="playTone" class="primary-button" type="button">Play test tone</button>
+        </div>
+
+        <div class="control-grid">
+          <label class="field">
+            <span>Frequency <output id="frequencyValue" for="frequency">440 Hz</output></span>
+            <input id="frequency" type="range" min="100" max="2000" step="10" value="440">
+          </label>
+
+          <label class="field">
+            <span>Volume <output id="toneVolumeValue" for="toneVolume">45%</output></span>
+            <input id="toneVolume" type="range" min="0" max="100" step="1" value="45">
+          </label>
+        </div>
+      </section>
+
+      <section class="control-band" aria-labelledby="input-heading">
+        <div class="band-heading">
+          <div>
+            <h2 id="input-heading">Input Test</h2>
+            <p>Live meter only. Captured input is not played back.</p>
+          </div>
+          <button id="toggleMonitor" class="secondary-button" type="button">Start input monitor</button>
+        </div>
+
+        <div class="meter-row" aria-label="Input level meter">
+          <div class="meter" aria-hidden="true">
+            <div id="inputMeterFill" class="meter-fill"></div>
+          </div>
+          <output id="inputLevelText" class="meter-value">0% (-inf dB)</output>
+        </div>
+      </section>
+
+      <section class="control-band" aria-labelledby="passthrough-heading">
+        <div class="band-heading">
+          <div>
+            <h2 id="passthrough-heading">Mic Passthrough To Jack</h2>
+            <p id="passthroughRoute">Selected input plays only through the selected output.</p>
+          </div>
+          <button id="togglePassthrough" class="primary-button" type="button">Route input to output</button>
+        </div>
+
+        <div id="feedbackWarning" class="feedback-warning" hidden>
+          Feedback risk: use headphones on the jack, especially when the built-in mic can hear the output.
+        </div>
+
+        <div class="passthrough-controls">
+          <label class="field">
+            <span>Gain <output id="passthroughGainValue" for="passthroughGain">65%</output></span>
+            <input id="passthroughGain" type="range" min="0" max="100" step="1" value="65">
+          </label>
+
+          <button id="toggleMute" class="secondary-button compact-button" type="button" aria-pressed="false">Mute</button>
+        </div>
+
+        <div class="meter-row subtle-meter" aria-label="Passthrough input level meter">
+          <div class="meter" aria-hidden="true">
+            <div id="passthroughMeterFill" class="meter-fill warning-fill"></div>
+          </div>
+          <output id="passthroughLevelText" class="meter-value">0% (-inf dB)</output>
+        </div>
+      </section>
+
+      <footer class="footer-status" role="status" aria-live="polite">
+        <span id="appStatus">Ready.</span>
+      </footer>
+    </main>
+  </body>
+</html>

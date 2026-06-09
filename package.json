@@ -1,0 +1,38 @@
+{
+  "name": "aux-control-app",
+  "version": "0.1.0",
+  "description": "A macOS Electron utility for testing 3.5mm audio input and output devices without changing system defaults.",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --mac --dir",
+    "dist": "electron-builder --mac",
+    "check": "node --check main.js && node --check preload.js && node --check renderer/renderer.js && node --check scripts/smoke.js && node --check scripts/smoke-preload.js",
+    "smoke": "electron scripts/smoke.js"
+  },
+  "devDependencies": {
+    "electron": "^42.4.0",
+    "electron-builder": "^26.15.2"
+  },
+  "build": {
+    "appId": "com.aziddy.audio-jack-tester",
+    "productName": "Audio Jack Tester",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        "dir"
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Audio Jack Tester needs microphone access to monitor and route the selected input device."
+      }
+    }
+  }
+}
