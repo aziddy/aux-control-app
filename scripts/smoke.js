@@ -51,7 +51,7 @@ async function runSmokeTest() {
 
   await waitFor(async () => {
     return window.webContents.executeJavaScript(
-      "document.querySelectorAll('#inputDevice option').length === 2 && document.querySelectorAll('#outputDevice option').length === 2"
+      "document.querySelectorAll('#inputDevice option').length === 2 && document.querySelectorAll('#outputDevice option').length === 2 && document.querySelectorAll('#ttsVoice option').length === 2"
     );
   });
 
@@ -62,6 +62,10 @@ async function runSmokeTest() {
     inputOptions: Array.from(document.querySelectorAll('#inputDevice option')).map((option) => option.textContent),
     outputOptions: Array.from(document.querySelectorAll('#outputDevice option')).map((option) => option.textContent),
     toneRoute: document.querySelector('#toneRoute')?.textContent,
+    ttsRoute: document.querySelector('#ttsRoute')?.textContent,
+    ttsCharacterCount: document.querySelector('#ttsCharacterCount')?.value,
+    ttsVoice: document.querySelector('#ttsVoice')?.value,
+    playTtsDisabled: document.querySelector('#playTts')?.disabled,
     passthroughRoute: document.querySelector('#passthroughRoute')?.textContent,
     playToneDisabled: document.querySelector('#playTone')?.disabled,
     monitorDisabled: document.querySelector('#toggleMonitor')?.disabled,
@@ -94,6 +98,22 @@ async function runSmokeTest() {
     failures.push("tone route does not target the selected output");
   }
 
+  if (!snapshot.ttsRoute.includes("MacBook Speakers only")) {
+    failures.push("TTS route does not target the selected output");
+  }
+
+  if (snapshot.ttsCharacterCount !== "0/500") {
+    failures.push("unexpected initial TTS character count");
+  }
+
+  if (snapshot.ttsVoice !== "Samantha") {
+    failures.push(`unexpected default TTS voice: ${snapshot.ttsVoice}`);
+  }
+
+  if (!snapshot.playTtsDisabled) {
+    failures.push("TTS play should be disabled until text is entered");
+  }
+
   if (!snapshot.passthroughRoute.includes("Built-in Microphone plays only through MacBook Speakers")) {
     failures.push("passthrough route does not show selected input-to-output routing");
   }
@@ -106,7 +126,40 @@ async function runSmokeTest() {
     throw new Error(failures.join("; "));
   }
 
-  console.log("Smoke passed: renderer loaded, devices populated, and routed-audio controls enabled.");
+  await window.webContents.executeJavaScript(`(() => {
+    const textArea = document.querySelector('#ttsText');
+    textArea.value = 'Hello from the audio jack tester.';
+    textArea.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('#playTts').click();
+  })()`);
+
+  await waitFor(async () => {
+    return window.webContents.executeJavaScript(
+      "window.__lastTtsRequest?.voice === 'Samantha' && window.__lastAudioSinkId === 'output-speakers' && window.__lastPlayedAudio === true"
+    );
+  });
+
+  const ttsSnapshot = await window.webContents.executeJavaScript(`(() => ({
+    characterCount: document.querySelector('#ttsCharacterCount')?.value,
+    progress: document.querySelector('#ttsProgress')?.value,
+    requestText: window.__lastTtsRequest?.text,
+    requestVoice: window.__lastTtsRequest?.voice,
+    sinkId: window.__lastAudioSinkId
+  }))()`);
+
+  if (ttsSnapshot.characterCount !== "33/500") {
+    throw new Error(`unexpected TTS character count after typing: ${ttsSnapshot.characterCount}`);
+  }
+
+  if (ttsSnapshot.sinkId !== "output-speakers") {
+    throw new Error(`TTS audio was not routed to selected output: ${ttsSnapshot.sinkId}`);
+  }
+
+  if (ttsSnapshot.requestText !== "Hello from the audio jack tester." || ttsSnapshot.requestVoice !== "Samantha") {
+    throw new Error("TTS did not request the expected native voice synthesis.");
+  }
+
+  console.log("Smoke passed: renderer loaded, devices populated, and routed-audio controls enabled, including TTS.");
 }
 
 app.whenReady()

@@ -65,6 +65,45 @@
         </div>
       </section>
 
+      <section class="control-band" aria-labelledby="tts-heading">
+        <div class="band-heading">
+          <div>
+            <h2 id="tts-heading">Text To Speech</h2>
+            <p id="ttsRoute">Speech route: selected output only.</p>
+          </div>
+          <div class="button-row">
+            <button id="playTts" class="primary-button" type="button">Play TTS</button>
+            <button id="stopTts" class="secondary-button compact-button" type="button">Stop</button>
+          </div>
+        </div>
+
+        <div class="tts-panel">
+          <label class="field tts-text-field">
+            <span>Text <output id="ttsCharacterCount" for="ttsText">0/500</output></span>
+            <textarea id="ttsText" maxlength="500" rows="4" placeholder="Type a short phrase to speak through the selected output."></textarea>
+          </label>
+
+          <div class="control-grid tts-controls">
+            <label class="field">
+              <span>Voice</span>
+              <select id="ttsVoice">
+                <option value="Samantha">Samantha</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Volume <output id="ttsVolumeValue" for="ttsVolume">70%</output></span>
+              <input id="ttsVolume" type="range" min="0" max="100" step="1" value="70">
+            </label>
+
+            <div class="tts-status">
+              <span>Status</span>
+              <output id="ttsProgress">Ready.</output>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="control-band" aria-labelledby="input-heading">
         <div class="band-heading">
           <div>

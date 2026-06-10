@@ -56,6 +56,7 @@ Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", {
   configurable: true,
   value: async function setSinkId(deviceId) {
     this.dataset.smokeSinkId = deviceId;
+    window.__lastAudioSinkId = deviceId;
   }
 });
 
@@ -63,5 +64,35 @@ Object.defineProperty(HTMLMediaElement.prototype, "play", {
   configurable: true,
   value: async function play() {
     this.dataset.smokePlayed = "true";
+    window.__lastPlayedAudio = true;
+  }
+});
+
+Object.defineProperty(window, "audioJackTester", {
+  configurable: true,
+  value: {
+    platform: "darwin",
+    async listTtsVoices() {
+      return [
+        {
+          name: "Samantha",
+          locale: "en_US",
+          sample: "Hello! My name is Samantha."
+        },
+        {
+          name: "Daniel",
+          locale: "en_GB",
+          sample: "Hello! My name is Daniel."
+        }
+      ];
+    },
+    async synthesizeSpeech(request) {
+      window.__lastTtsRequest = request;
+      return {
+        mimeType: "audio/wav",
+        base64: "UklGRiQAAABXQVZFZm10IBAAAAABAAEAIlYAAESsAAACABAAZGF0YQAAAAA=",
+        voice: request.voice
+      };
+    }
   }
 });

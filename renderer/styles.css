@@ -31,7 +31,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
 }
 
@@ -162,6 +163,12 @@ h2 {
   align-items: end;
 }
 
+.button-row {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 10px;
+}
+
 .field {
   display: grid;
   gap: 9px;
@@ -176,7 +183,8 @@ h2 {
 }
 
 select,
-input[type="range"] {
+input[type="range"],
+textarea {
   width: 100%;
 }
 
@@ -187,6 +195,17 @@ select {
   padding: 0 12px;
   background: #ffffff;
   color: var(--text);
+}
+
+textarea {
+  min-height: 112px;
+  resize: vertical;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  background: #ffffff;
+  color: var(--text);
+  line-height: 1.45;
 }
 
 input[type="range"] {
@@ -215,6 +234,44 @@ input[type="range"] {
 
 .compact-button {
   min-width: 96px;
+}
+
+.tts-panel {
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+}
+
+.tts-text-field {
+  max-width: none;
+}
+
+.tts-controls {
+  padding: 0;
+}
+
+.tts-status {
+  display: grid;
+  align-content: end;
+  grid-column: 1 / -1;
+  gap: 9px;
+  min-height: 64px;
+}
+
+.tts-status span {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.tts-status output {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+  color: var(--muted);
+  line-height: 1.35;
 }
 
 .meter-row {
@@ -302,6 +359,10 @@ input[type="range"] {
   .passthrough-controls,
   .meter-row {
     grid-template-columns: 1fr;
+  }
+
+  .button-row {
+    flex-direction: column;
   }
 
   .meter-value {

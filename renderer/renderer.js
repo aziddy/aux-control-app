@@ -11,6 +11,15 @@ const elements = {
   frequencyValue: document.getElementById("frequencyValue"),
   toneVolume: document.getElementById("toneVolume"),
   toneVolumeValue: document.getElementById("toneVolumeValue"),
+  ttsRoute: document.getElementById("ttsRoute"),
+  playTts: document.getElementById("playTts"),
+  stopTts: document.getElementById("stopTts"),
+  ttsText: document.getElementById("ttsText"),
+  ttsCharacterCount: document.getElementById("ttsCharacterCount"),
+  ttsVoice: document.getElementById("ttsVoice"),
+  ttsVolume: document.getElementById("ttsVolume"),
+  ttsVolumeValue: document.getElementById("ttsVolumeValue"),
+  ttsProgress: document.getElementById("ttsProgress"),
   toggleMonitor: document.getElementById("toggleMonitor"),
   inputMeterFill: document.getElementById("inputMeterFill"),
   inputLevelText: document.getElementById("inputLevelText"),
@@ -29,6 +38,7 @@ const state = {
   audioContext: null,
   permissionRequested: false,
   tonePlaying: false,
+  tts: createEmptyTtsState(),
   monitor: createEmptyMonitorState(),
   passthrough: createEmptyPassthroughState()
 };
@@ -52,6 +62,18 @@ function createEmptyPassthroughState() {
     muted: false,
     pinnedSince: 0,
     stopping: false
+  };
+}
+
+function createEmptyTtsState() {
+  return {
+    audioElement: null,
+    objectUrl: null,
+    rendering: false,
+    playing: false,
+    playbackResolve: null,
+    stopRequested: false,
+    requestId: 0
   };
 }
 
@@ -110,6 +132,7 @@ function hasSelectedDevices() {
 function updateSliderLabels() {
   elements.frequencyValue.value = `${elements.frequency.value} Hz`;
   elements.toneVolumeValue.value = `${elements.toneVolume.value}%`;
+  elements.ttsVolumeValue.value = `${elements.ttsVolume.value}%`;
   elements.passthroughGainValue.value = `${elements.passthroughGain.value}%`;
 }
 
@@ -117,8 +140,13 @@ function setControlsEnabled() {
   const canUseInput = Boolean(getSelectedInputId());
   const canUseOutput = Boolean(getSelectedOutputId());
   const sinkSupported = "setSinkId" in HTMLMediaElement.prototype;
+  const ttsSupported = Boolean(window.audioJackTester?.synthesizeSpeech);
+  const hasTtsText = Boolean(getTtsText());
 
   elements.playTone.disabled = !canUseOutput || !sinkSupported || state.tonePlaying;
+  elements.playTts.disabled = !canUseOutput || !sinkSupported || !ttsSupported || !hasTtsText || state.tts.rendering || state.tts.playing;
+  elements.stopTts.disabled = !state.tts.rendering && !state.tts.playing;
+  elements.ttsVoice.disabled = state.tts.rendering || state.tts.playing;
   elements.toggleMonitor.disabled = !canUseInput;
   elements.togglePassthrough.disabled = !canUseInput || !canUseOutput || !sinkSupported;
 
@@ -177,6 +205,10 @@ async function refreshDevices(options = {}) {
       stopPassthrough("Selected passthrough device changed or was disconnected. Passthrough stopped.");
     }
 
+    if (outputChanged && state.tts.playing) {
+      stopTts("Selected output changed or was disconnected. TTS stopped.");
+    }
+
     updateRouteCopy();
     setControlsEnabled();
 
@@ -218,6 +250,10 @@ function updateRouteCopy() {
   elements.toneRoute.textContent = getSelectedOutputId()
     ? `Tone route: ${outputLabel} only.`
     : "Tone route: select an output device.";
+
+  elements.ttsRoute.textContent = getSelectedOutputId()
+    ? `Speech route: ${outputLabel} only.`
+    : "Speech route: select an output device.";
 
   elements.passthroughRoute.textContent = hasSelectedDevices()
     ? `${inputLabel} plays only through ${outputLabel}.`
@@ -301,6 +337,206 @@ async function playTestTone() {
     elements.playTone.textContent = "Play test tone";
     setControlsEnabled();
   }
+}
+
+function getTtsText() {
+  return elements.ttsText.value.trim();
+}
+
+function getTtsVolume() {
+  return Number(elements.ttsVolume.value) / 100;
+}
+
+function updateTtsTextMeta() {
+  elements.ttsCharacterCount.value = `${elements.ttsText.value.length}/500`;
+  setControlsEnabled();
+}
+
+function updateTtsVolume() {
+  updateSliderLabels();
+
+  if (state.tts.audioElement) {
+    state.tts.audioElement.volume = getTtsVolume();
+  }
+}
+
+function setTtsProgress(message) {
+  elements.ttsProgress.value = message;
+}
+
+async function loadTtsVoices() {
+  if (!window.audioJackTester?.listTtsVoices) {
+    setTtsProgress("Native TTS unavailable.");
+    return;
+  }
+
+  try {
+    const voices = await window.audioJackTester.listTtsVoices();
+
+    if (!Array.isArray(voices) || voices.length === 0) {
+      setTtsProgress("Native TTS unavailable.");
+      return;
+    }
+
+    const preferredVoice = voices.some((voice) => voice.name === "Samantha") ? "Samantha" : voices[0].name;
+    elements.ttsVoice.replaceChildren();
+
+    for (const voice of voices) {
+      const option = new Option(`${voice.name} (${voice.locale})`, voice.name);
+      elements.ttsVoice.add(option);
+    }
+
+    elements.ttsVoice.value = preferredVoice;
+    setTtsProgress("Ready.");
+  } catch (error) {
+    setTtsProgress("Native TTS unavailable.");
+    setError("Could not load TTS voices.", error);
+  } finally {
+    setControlsEnabled();
+  }
+}
+
+async function playTts() {
+  const outputDeviceId = getSelectedOutputId();
+  const text = getTtsText();
+
+  if (!outputDeviceId || !text || state.tts.rendering || state.tts.playing) {
+    return;
+  }
+
+  const requestId = state.tts.requestId + 1;
+  state.tts.requestId = requestId;
+  state.tts.stopRequested = false;
+  state.tts.rendering = true;
+  setControlsEnabled();
+  setTtsProgress("Rendering native speech...");
+  setStatus(`Rendering TTS for ${getSelectedOutputLabel()} only.`);
+
+  try {
+    const speech = await synthesizeNativeSpeech(text);
+
+    if (state.tts.stopRequested || state.tts.requestId !== requestId) {
+      return;
+    }
+
+    state.tts.rendering = false;
+    setControlsEnabled();
+    await playTtsBlob(base64ToBlob(speech.base64, speech.mimeType), outputDeviceId);
+
+    if (!state.tts.stopRequested) {
+      setTtsProgress("Ready.");
+      setStatus(`TTS finished on ${getSelectedOutputLabel()}.`);
+    }
+  } catch (error) {
+    cleanupTtsAudio();
+    setTtsProgress("TTS failed.");
+    setError("Could not render or play native TTS.", error);
+  } finally {
+    if (state.tts.requestId === requestId) {
+      state.tts.rendering = false;
+    }
+
+    setControlsEnabled();
+  }
+}
+
+async function synthesizeNativeSpeech(text) {
+  if (!window.audioJackTester?.synthesizeSpeech) {
+    throw new Error("Native TTS bridge is unavailable.");
+  }
+
+  return window.audioJackTester.synthesizeSpeech({
+    text,
+    voice: elements.ttsVoice.value || "Samantha"
+  });
+}
+
+function playTtsBlob(speechBlob, outputDeviceId) {
+  return new Promise(async (resolve, reject) => {
+    cleanupTtsAudio();
+
+    const objectUrl = URL.createObjectURL(speechBlob);
+    const audioElement = new Audio(objectUrl);
+    let settled = false;
+
+    const finish = (error) => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      cleanupTtsAudio();
+      state.tts.playbackResolve = null;
+
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    };
+
+    state.tts.audioElement = audioElement;
+    state.tts.objectUrl = objectUrl;
+    state.tts.playing = true;
+    state.tts.playbackResolve = () => finish();
+
+    audioElement.volume = getTtsVolume();
+    audioElement.addEventListener("ended", () => finish(), { once: true });
+    audioElement.addEventListener("error", () => finish(new Error("Generated TTS audio could not be played.")), { once: true });
+
+    try {
+      await setAudioSink(audioElement, outputDeviceId);
+      await audioElement.play();
+      setTtsProgress("Playing.");
+      setStatus(`Playing TTS through ${getSelectedOutputLabel()} only.`);
+      setControlsEnabled();
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
+function stopTts(message = "TTS stopped.") {
+  state.tts.stopRequested = true;
+  state.tts.requestId += 1;
+  state.tts.rendering = false;
+
+  if (state.tts.playing && state.tts.playbackResolve) {
+    state.tts.playbackResolve();
+  } else {
+    cleanupTtsAudio();
+  }
+
+  setTtsProgress("Stopped.");
+  setStatus(message);
+  setControlsEnabled();
+}
+
+function cleanupTtsAudio() {
+  if (state.tts.audioElement) {
+    state.tts.audioElement.pause();
+    state.tts.audioElement.removeAttribute("src");
+    state.tts.audioElement.load();
+  }
+
+  if (state.tts.objectUrl) {
+    URL.revokeObjectURL(state.tts.objectUrl);
+  }
+
+  state.tts.audioElement = null;
+  state.tts.objectUrl = null;
+  state.tts.playing = false;
+}
+
+function base64ToBlob(base64, mimeType) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+
+  return new Blob([bytes], { type: mimeType || "audio/wav" });
 }
 
 async function getExactInputStream() {
@@ -601,9 +837,13 @@ function wait(ms) {
   });
 }
 
-function handleDeviceSelectionChange() {
+function handleDeviceSelectionChange(options = {}) {
   updateRouteCopy();
   setControlsEnabled();
+
+  if (options.outputChanged && state.tts.playing) {
+    stopTts("Output device changed. TTS stopped.");
+  }
 
   if (state.monitor.stream) {
     stopInputMonitor("Input device changed. Monitor stopped.");
@@ -616,14 +856,18 @@ function handleDeviceSelectionChange() {
 
 function bindEvents() {
   elements.refreshDevices.addEventListener("click", () => refreshDevices());
-  elements.inputDevice.addEventListener("change", handleDeviceSelectionChange);
-  elements.outputDevice.addEventListener("change", handleDeviceSelectionChange);
+  elements.inputDevice.addEventListener("change", () => handleDeviceSelectionChange({ inputChanged: true }));
+  elements.outputDevice.addEventListener("change", () => handleDeviceSelectionChange({ outputChanged: true }));
   elements.playTone.addEventListener("click", playTestTone);
+  elements.playTts.addEventListener("click", playTts);
+  elements.stopTts.addEventListener("click", () => stopTts());
   elements.toggleMonitor.addEventListener("click", toggleInputMonitor);
   elements.togglePassthrough.addEventListener("click", togglePassthrough);
   elements.toggleMute.addEventListener("click", togglePassthroughMute);
   elements.frequency.addEventListener("input", updateSliderLabels);
   elements.toneVolume.addEventListener("input", updateSliderLabels);
+  elements.ttsText.addEventListener("input", updateTtsTextMeta);
+  elements.ttsVolume.addEventListener("input", updateTtsVolume);
   elements.passthroughGain.addEventListener("input", updatePassthroughGain);
 
   if (navigator.mediaDevices) {
@@ -634,6 +878,7 @@ function bindEvents() {
   }
 
   window.addEventListener("beforeunload", () => {
+    stopTts();
     stopInputMonitor();
     stopPassthrough();
 
@@ -645,9 +890,11 @@ function bindEvents() {
 
 function init() {
   updateSliderLabels();
+  updateTtsTextMeta();
   bindEvents();
   setControlsEnabled();
   refreshDevices({ requestPermissionIfNeeded: true });
+  loadTtsVoices();
 }
 
 init();

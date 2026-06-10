@@ -34,7 +34,7 @@ Do not touch system audio settings. The app uses browser audio APIs to target sp
 
 - `navigator.mediaDevices.enumerateDevices()` lists available input and output devices.
 - `getUserMedia({ audio: { deviceId: { exact } } })` captures from the selected input.
-- `HTMLMediaElement.setSinkId(deviceId)` routes tone and passthrough audio to the selected output.
+- `HTMLMediaElement.setSinkId(deviceId)` routes tone, TTS, and passthrough audio to the selected output.
 
 Neither input capture nor output routing changes the macOS default audio device, so other apps are unaffected.
 
@@ -65,6 +65,13 @@ Neither input capture nor output routing changes the macOS default audio device,
 - Call `setSinkId(selectedOutputDeviceId)` before playing so the tone routes only to the selected output.
 - Include frequency and volume controls.
 - Make clear in the UI that the tone plays only through the selected device.
+
+### Text To Speech
+
+- Provide a text box for short phrases and play generated speech through the selected output.
+- Use macOS native voices through `say`, convert the rendered speech to WAV, and play that generated audio through the selected output.
+- Keep TTS routing in the renderer with an `<audio>` element and `setSinkId(selectedOutputDeviceId)`.
+- Provide a voice picker, TTS volume, and stop controls.
 
 ### Input Test
 
@@ -99,6 +106,7 @@ The app should keep the primary testing flow visible in one compact window:
 - Header: "Audio Jack Tester" and a short note that system default audio is unchanged.
 - Device controls: input dropdown, output dropdown, and refresh button.
 - Output test: frequency control, volume control, and play test tone button.
+- Text to speech: text box, volume control, play button, stop button, and generation status.
 - Input test: start/stop input monitor control and live level meter.
 - Mic passthrough: route input to output control, gain control, mute control, and feedback warning.
 
@@ -135,7 +143,7 @@ The app should keep the primary testing flow visible in one compact window:
 
 - `electron` for the desktop runtime.
 - `electron-builder` for packaging.
-- No audio-specific npm packages are required for the core features.
+- No native audio modules or TTS model downloads are required for the core features; TTS uses macOS's built-in speech renderer.
 
 ## Stretch Goals
 
@@ -149,6 +157,7 @@ The app should keep the primary testing flow visible in one compact window:
 1. The app lists input and output devices with readable names.
 2. Playing the test tone produces sound on the selected output device only, while the system default remains unchanged.
 3. Other audio still plays on the original speakers during the output test.
-4. The input monitor shows a live level meter that responds to the selected input device.
-5. The built-in microphone, or any selected input, can be routed live out the 3.5mm jack while the system default stays unchanged.
-6. No system audio settings are modified at any point.
+4. Typed TTS text generates speech and plays through the selected output device only.
+5. The input monitor shows a live level meter that responds to the selected input device.
+6. The built-in microphone, or any selected input, can be routed live out the 3.5mm jack while the system default stays unchanged.
+7. No system audio settings are modified at any point.
