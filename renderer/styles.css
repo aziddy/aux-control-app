@@ -179,11 +179,17 @@ h2 {
 
 .device-grid,
 .control-grid,
+.listen-controls,
 .passthrough-controls {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   padding: 18px;
+}
+
+.listen-controls {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(180px, 0.75fr) auto;
+  align-items: end;
 }
 
 .passthrough-controls {
@@ -372,6 +378,10 @@ input[type="range"] {
   line-height: 1.4;
 }
 
+.listen-diagnostic:empty {
+  display: none;
+}
+
 .footer-status {
   min-height: 24px;
   padding: 18px 2px 0;
@@ -416,6 +426,7 @@ input[type="range"] {
 
   .device-grid,
   .control-grid,
+  .listen-controls,
   .passthrough-controls,
   .meter-row {
     grid-template-columns: 1fr;

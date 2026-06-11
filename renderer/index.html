@@ -121,6 +121,44 @@
         </div>
       </section>
 
+      <section class="control-band" aria-labelledby="listen-heading">
+        <div class="band-heading">
+          <div>
+            <h2 id="listen-heading">Listen To External Device</h2>
+            <p id="listenRoute">External input plays through Mac speakers.</p>
+          </div>
+          <button id="toggleListen" class="primary-button" type="button">Start listening</button>
+        </div>
+
+        <div id="listenDiagnostic" class="feedback-warning listen-diagnostic" hidden></div>
+
+        <div class="listen-controls">
+          <label class="field">
+            <span>Device input</span>
+            <select id="listenInputDevice"></select>
+          </label>
+
+          <label class="field">
+            <span>Mac output</span>
+            <select id="listenOutputDevice"></select>
+          </label>
+
+          <label class="field">
+            <span>Gain <output id="listenGainValue" for="listenGain">65%</output></span>
+            <input id="listenGain" type="range" min="0" max="100" step="1" value="65">
+          </label>
+
+          <button id="toggleListenMute" class="secondary-button compact-button" type="button" aria-pressed="false">Mute</button>
+        </div>
+
+        <div class="meter-row subtle-meter" aria-label="External device listening level meter">
+          <div class="meter" aria-hidden="true">
+            <div id="listenMeterFill" class="meter-fill warning-fill"></div>
+          </div>
+          <output id="listenLevelText" class="meter-value">0% (-inf dB)</output>
+        </div>
+      </section>
+
       <section class="control-band" aria-labelledby="passthrough-heading">
         <div class="band-heading">
           <div>

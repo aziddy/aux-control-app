@@ -51,7 +51,7 @@ async function runSmokeTest() {
 
   await waitFor(async () => {
     return window.webContents.executeJavaScript(
-      "document.querySelectorAll('#inputDevice option').length === 2 && document.querySelectorAll('#outputDevice option').length === 2 && document.querySelectorAll('#ttsVoice option').length === 2"
+      "document.querySelectorAll('#inputDevice option').length === 2 && document.querySelectorAll('#outputDevice option').length === 2 && document.querySelectorAll('#listenInputDevice option').length === 2 && document.querySelectorAll('#listenOutputDevice option').length === 2 && document.querySelectorAll('#ttsVoice option').length === 2"
     );
   });
 
@@ -66,6 +66,11 @@ async function runSmokeTest() {
     ttsCharacterCount: document.querySelector('#ttsCharacterCount')?.value,
     ttsVoice: document.querySelector('#ttsVoice')?.value,
     playTtsDisabled: document.querySelector('#playTts')?.disabled,
+    listenInputValue: document.querySelector('#listenInputDevice')?.value,
+    listenOutputValue: document.querySelector('#listenOutputDevice')?.value,
+    listenRoute: document.querySelector('#listenRoute')?.textContent,
+    listenDiagnosticHidden: document.querySelector('#listenDiagnostic')?.hidden,
+    listenDisabled: document.querySelector('#toggleListen')?.disabled,
     passthroughRoute: document.querySelector('#passthroughRoute')?.textContent,
     playToneDisabled: document.querySelector('#playTone')?.disabled,
     monitorDisabled: document.querySelector('#toggleMonitor')?.disabled,
@@ -114,17 +119,59 @@ async function runSmokeTest() {
     failures.push("TTS play should be disabled until text is entered");
   }
 
+  if (snapshot.listenInputValue !== "input-jack" || snapshot.listenOutputValue !== "output-speakers") {
+    failures.push(`unexpected listen defaults: ${snapshot.listenInputValue} to ${snapshot.listenOutputValue}`);
+  }
+
+  if (!snapshot.listenRoute.includes("External Jack Microphone plays through MacBook Speakers")) {
+    failures.push("listen route does not show external input to Mac speakers routing");
+  }
+
+  if (!snapshot.listenDiagnosticHidden) {
+    failures.push("listen diagnostic should stay hidden when an external input is selected");
+  }
+
   if (!snapshot.passthroughRoute.includes("Built-in Microphone plays only through MacBook Speakers")) {
     failures.push("passthrough route does not show selected input-to-output routing");
   }
 
-  if (snapshot.playToneDisabled || snapshot.monitorDisabled || snapshot.passthroughDisabled) {
+  if (snapshot.playToneDisabled || snapshot.monitorDisabled || snapshot.listenDisabled || snapshot.passthroughDisabled) {
     failures.push("expected audio controls to be enabled with mocked devices");
   }
 
   if (failures.length > 0) {
     throw new Error(failures.join("; "));
   }
+
+  await window.webContents.executeJavaScript(`(() => {
+    window.__lastAudioSinkId = null;
+    window.__lastPlayedAudio = false;
+    window.__lastUserMediaConstraints = null;
+    document.querySelector('#toggleListen').click();
+  })()`);
+
+  await waitFor(async () => {
+    return window.webContents.executeJavaScript(
+      "window.__lastUserMediaConstraints?.audio?.deviceId?.exact === 'input-jack' && window.__lastAudioSinkId === 'output-speakers' && window.__lastPlayedAudio === true"
+    );
+  });
+
+  const listenSnapshot = await window.webContents.executeJavaScript(`(() => ({
+    buttonText: document.querySelector('#toggleListen')?.textContent,
+    route: document.querySelector('#listenRoute')?.textContent,
+    sinkId: window.__lastAudioSinkId,
+    inputId: window.__lastUserMediaConstraints?.audio?.deviceId?.exact
+  }))()`);
+
+  if (listenSnapshot.buttonText !== "Stop listening") {
+    throw new Error(`external listening did not enter active state: ${listenSnapshot.buttonText}`);
+  }
+
+  if (listenSnapshot.inputId !== "input-jack" || listenSnapshot.sinkId !== "output-speakers") {
+    throw new Error(`external listening routed incorrectly: ${listenSnapshot.inputId} to ${listenSnapshot.sinkId}`);
+  }
+
+  await window.webContents.executeJavaScript("document.querySelector('#toggleListen').click()");
 
   await window.webContents.executeJavaScript(`(() => {
     const textArea = document.querySelector('#ttsText');
@@ -159,7 +206,38 @@ async function runSmokeTest() {
     throw new Error("TTS did not request the expected native voice synthesis.");
   }
 
-  console.log("Smoke passed: renderer loaded, devices populated, and routed-audio controls enabled, including TTS.");
+  await window.webContents.executeJavaScript(`(() => {
+    document.querySelector('#stopTts').click();
+    window.__setSmokeDevices([
+      {
+        deviceId: 'input-built-in',
+        groupId: 'group-built-in',
+        kind: 'audioinput',
+        label: 'Built-in Microphone'
+      },
+      {
+        deviceId: 'output-speakers',
+        groupId: 'group-built-in',
+        kind: 'audiooutput',
+        label: 'MacBook Speakers'
+      }
+    ]);
+    document.querySelector('#refreshDevices').click();
+  })()`);
+
+  await waitFor(async () => {
+    return window.webContents.executeJavaScript(
+      "document.querySelectorAll('#listenInputDevice option').length === 1 && document.querySelector('#listenInputDevice')?.value === 'input-built-in' && document.querySelector('#listenDiagnostic')?.hidden === false"
+    );
+  });
+
+  const diagnosticText = await window.webContents.executeJavaScript("document.querySelector('#listenDiagnostic')?.textContent || ''");
+
+  if (!diagnosticText.includes("TRS cable") || !diagnosticText.includes("USB audio input")) {
+    throw new Error(`listen diagnostic does not explain the TRS input limitation: ${diagnosticText}`);
+  }
+
+  console.log("Smoke passed: renderer loaded, devices populated, and routed-audio controls enabled, including TTS and external listening.");
 }
 
 app.whenReady()

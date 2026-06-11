@@ -23,6 +23,16 @@ const elements = {
   toggleMonitor: document.getElementById("toggleMonitor"),
   inputMeterFill: document.getElementById("inputMeterFill"),
   inputLevelText: document.getElementById("inputLevelText"),
+  listenRoute: document.getElementById("listenRoute"),
+  toggleListen: document.getElementById("toggleListen"),
+  listenDiagnostic: document.getElementById("listenDiagnostic"),
+  listenInputDevice: document.getElementById("listenInputDevice"),
+  listenOutputDevice: document.getElementById("listenOutputDevice"),
+  listenGain: document.getElementById("listenGain"),
+  listenGainValue: document.getElementById("listenGainValue"),
+  toggleListenMute: document.getElementById("toggleListenMute"),
+  listenMeterFill: document.getElementById("listenMeterFill"),
+  listenLevelText: document.getElementById("listenLevelText"),
   togglePassthrough: document.getElementById("togglePassthrough"),
   feedbackWarning: document.getElementById("feedbackWarning"),
   passthroughRoute: document.getElementById("passthroughRoute"),
@@ -38,8 +48,13 @@ const state = {
   audioContext: null,
   permissionRequested: false,
   tonePlaying: false,
+  devices: {
+    inputs: [],
+    outputs: []
+  },
   tts: createEmptyTtsState(),
   monitor: createEmptyMonitorState(),
+  listen: createEmptyListenState(),
   passthrough: createEmptyPassthroughState()
 };
 
@@ -53,6 +68,19 @@ function createEmptyMonitorState() {
 }
 
 function createEmptyPassthroughState() {
+  return {
+    stream: null,
+    audioElement: null,
+    source: null,
+    analyser: null,
+    rafId: 0,
+    muted: false,
+    pinnedSince: 0,
+    stopping: false
+  };
+}
+
+function createEmptyListenState() {
   return {
     stream: null,
     audioElement: null,
@@ -129,16 +157,38 @@ function hasSelectedDevices() {
   return Boolean(getSelectedInputId() && getSelectedOutputId());
 }
 
+function getSelectedListenInputId() {
+  return elements.listenInputDevice.value;
+}
+
+function getSelectedListenOutputId() {
+  return elements.listenOutputDevice.value;
+}
+
+function getSelectedListenInputLabel() {
+  return elements.listenInputDevice.selectedOptions[0]?.textContent || "selected input";
+}
+
+function getSelectedListenOutputLabel() {
+  return elements.listenOutputDevice.selectedOptions[0]?.textContent || "Mac speakers";
+}
+
+function hasSelectedListenDevices() {
+  return Boolean(getSelectedListenInputId() && getSelectedListenOutputId());
+}
+
 function updateSliderLabels() {
   elements.frequencyValue.value = `${elements.frequency.value} Hz`;
   elements.toneVolumeValue.value = `${elements.toneVolume.value}%`;
   elements.ttsVolumeValue.value = `${elements.ttsVolume.value}%`;
+  elements.listenGainValue.value = `${elements.listenGain.value}%`;
   elements.passthroughGainValue.value = `${elements.passthroughGain.value}%`;
 }
 
 function setControlsEnabled() {
   const canUseInput = Boolean(getSelectedInputId());
   const canUseOutput = Boolean(getSelectedOutputId());
+  const canListen = Boolean(getSelectedListenInputId() && getSelectedListenOutputId());
   const sinkSupported = "setSinkId" in HTMLMediaElement.prototype;
   const ttsSupported = Boolean(window.audioJackTester?.synthesizeSpeech);
   const hasTtsText = Boolean(getTtsText());
@@ -148,6 +198,7 @@ function setControlsEnabled() {
   elements.stopTts.disabled = !state.tts.rendering && !state.tts.playing;
   elements.ttsVoice.disabled = state.tts.rendering || state.tts.playing;
   elements.toggleMonitor.disabled = !canUseInput;
+  elements.toggleListen.disabled = !canListen || !sinkSupported;
   elements.togglePassthrough.disabled = !canUseInput || !canUseOutput || !sinkSupported;
 
   if (!sinkSupported) {
@@ -181,10 +232,13 @@ async function refreshDevices(options = {}) {
   try {
     const previousInputId = getSelectedInputId();
     const previousOutputId = getSelectedOutputId();
+    const previousListenInputId = getSelectedListenInputId();
+    const previousListenOutputId = getSelectedListenOutputId();
     const devices = await navigator.mediaDevices.enumerateDevices();
     const inputs = devices.filter((device) => device.kind === "audioinput");
     const outputs = devices.filter((device) => device.kind === "audiooutput");
     const labelsMissing = devices.some((device) => !device.label);
+    state.devices = { inputs, outputs };
 
     if (options.requestPermissionIfNeeded && labelsMissing && inputs.length > 0) {
       await requestMicPermissionForLabels();
@@ -193,12 +247,20 @@ async function refreshDevices(options = {}) {
 
     renderDeviceOptions(elements.inputDevice, inputs, "Input");
     renderDeviceOptions(elements.outputDevice, outputs, "Output");
+    renderDeviceOptions(elements.listenInputDevice, inputs, "Input", getPreferredListenInputId(inputs));
+    renderDeviceOptions(elements.listenOutputDevice, outputs, "Output", getPreferredListenOutputId(outputs));
 
     const inputChanged = Boolean(previousInputId && previousInputId !== getSelectedInputId());
     const outputChanged = Boolean(previousOutputId && previousOutputId !== getSelectedOutputId());
+    const listenInputChanged = Boolean(previousListenInputId && previousListenInputId !== getSelectedListenInputId());
+    const listenOutputChanged = Boolean(previousListenOutputId && previousListenOutputId !== getSelectedListenOutputId());
 
     if (inputChanged && state.monitor.stream) {
       stopInputMonitor("Selected input changed or was disconnected. Monitor stopped.");
+    }
+
+    if ((listenInputChanged || listenOutputChanged) && state.listen.stream) {
+      stopListen("Selected listening device changed or was disconnected. Listening stopped.");
     }
 
     if ((inputChanged || outputChanged) && state.passthrough.stream) {
@@ -210,6 +272,7 @@ async function refreshDevices(options = {}) {
     }
 
     updateRouteCopy();
+    updateListenDiagnostic();
     setControlsEnabled();
 
     elements.deviceSummary.textContent = `${inputs.length} input${inputs.length === 1 ? "" : "s"} and ${outputs.length} output${outputs.length === 1 ? "" : "s"} available.`;
@@ -224,7 +287,7 @@ async function refreshDevices(options = {}) {
   }
 }
 
-function renderDeviceOptions(selectElement, devices, labelPrefix) {
+function renderDeviceOptions(selectElement, devices, labelPrefix, preferredDeviceId = "") {
   const previousValue = selectElement.value;
   selectElement.replaceChildren();
 
@@ -240,7 +303,44 @@ function renderDeviceOptions(selectElement, devices, labelPrefix) {
   });
 
   const previousStillExists = devices.some((device) => device.deviceId === previousValue);
-  selectElement.value = previousStillExists ? previousValue : devices[0].deviceId;
+  const preferredStillExists = devices.some((device) => device.deviceId === preferredDeviceId);
+  selectElement.value = previousStillExists ? previousValue : (preferredStillExists ? preferredDeviceId : devices[0].deviceId);
+}
+
+function getPreferredListenInputId(inputs) {
+  return inputs.find(isLikelyExternalInput)?.deviceId || getSelectedInputId() || inputs[0]?.deviceId || "";
+}
+
+function getPreferredListenOutputId(outputs) {
+  return outputs.find(isLikelyMacSpeakerOutput)?.deviceId || getSelectedOutputId() || outputs[0]?.deviceId || "";
+}
+
+function getDeviceLabel(device) {
+  return (device?.label || "").toLowerCase();
+}
+
+function isLikelyExternalInput(device) {
+  const label = getDeviceLabel(device);
+
+  if (!label || isLikelyBuiltInInput(device)) {
+    return false;
+  }
+
+  return /\b(external|jack|line|usb|interface|adapter|codec|capture|aux|trs)\b/.test(label);
+}
+
+function isLikelyBuiltInInput(device) {
+  return /\b(built-?in|internal|macbook|mac microphone|microphone array)\b/.test(getDeviceLabel(device));
+}
+
+function isLikelyMacSpeakerOutput(device) {
+  const label = getDeviceLabel(device);
+
+  if (!label || /\b(headphones?|headsets?|jack|external|usb|display|hdmi|airplay|bluetooth)\b/.test(label)) {
+    return false;
+  }
+
+  return /\b(macbook|mac|built-?in|internal)\b.*\b(speakers?|output)\b|\b(speakers?|output)\b.*\b(macbook|mac|built-?in|internal)\b/.test(label);
 }
 
 function updateRouteCopy() {
@@ -258,6 +358,27 @@ function updateRouteCopy() {
   elements.passthroughRoute.textContent = hasSelectedDevices()
     ? `${inputLabel} plays only through ${outputLabel}.`
     : "Select an input and output device.";
+
+  elements.listenRoute.textContent = hasSelectedListenDevices()
+    ? `${getSelectedListenInputLabel()} plays through ${getSelectedListenOutputLabel()}.`
+    : "Select a device input and Mac output.";
+}
+
+function updateListenDiagnostic() {
+  const selectedInput = state.devices.inputs.find((device) => device.deviceId === getSelectedListenInputId());
+  const hasExternalInput = state.devices.inputs.some(isLikelyExternalInput);
+  let message = "";
+
+  if (state.devices.inputs.length === 0) {
+    message = "No input device is available. Connect a USB audio input or compatible adapter, then refresh devices.";
+  } else if (selectedInput && isLikelyBuiltInInput(selectedInput)) {
+    message = "Selected input looks like the built-in microphone. If your TRS cable is plugged into the Mac headphone jack, macOS may not expose it as an input; use a USB audio input or TRRS-compatible adapter.";
+  } else if (!hasExternalInput) {
+    message = "No external input is visible. Many Mac 3.5mm ports do not accept TRS line input, so use a USB audio input or TRRS-compatible adapter if the device does not appear.";
+  }
+
+  elements.listenDiagnostic.textContent = message;
+  elements.listenDiagnostic.hidden = !message;
 }
 
 async function setAudioSink(audioElement, deviceId) {
@@ -539,9 +660,7 @@ function base64ToBlob(base64, mimeType) {
   return new Blob([bytes], { type: mimeType || "audio/wav" });
 }
 
-async function getExactInputStream() {
-  const inputDeviceId = getSelectedInputId();
-
+async function getExactInputStream(inputDeviceId = getSelectedInputId()) {
   if (!inputDeviceId) {
     throw new Error("Select an input device first.");
   }
@@ -621,10 +740,165 @@ function stopInputMonitor(message) {
   }
 }
 
+async function toggleListen() {
+  if (state.listen.stream) {
+    stopListen("External listening stopped.");
+    return;
+  }
+
+  if (state.monitor.stream) {
+    stopInputMonitor();
+  }
+
+  if (state.passthrough.stream) {
+    stopPassthrough();
+  }
+
+  let stream = null;
+  let source = null;
+  let analyser = null;
+  let audioElement = null;
+  const muted = state.listen.muted;
+  const inputDeviceId = getSelectedListenInputId();
+  const outputDeviceId = getSelectedListenOutputId();
+
+  try {
+    await resumeAudioContext();
+    stream = await getExactInputStream(inputDeviceId);
+    const audioContext = getAudioContext();
+    source = audioContext.createMediaStreamSource(stream);
+    analyser = audioContext.createAnalyser();
+    audioElement = new Audio();
+
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.75;
+    source.connect(analyser);
+
+    audioElement.srcObject = stream;
+    audioElement.volume = getListenVolume();
+    audioElement.muted = muted;
+    await setAudioSink(audioElement, outputDeviceId);
+    await audioElement.play();
+
+    state.listen = {
+      stream,
+      audioElement,
+      source,
+      analyser,
+      rafId: 0,
+      muted,
+      pinnedSince: 0,
+      stopping: false
+    };
+
+    elements.toggleListen.textContent = "Stop listening";
+    elements.toggleListen.classList.add("is-active");
+    startMeterLoop({
+      analyser,
+      fillElement: elements.listenMeterFill,
+      textElement: elements.listenLevelText,
+      onLevel: handleListenLevel,
+      shouldContinue: () => Boolean(state.listen.stream && state.listen.analyser === analyser),
+      setRafId: (rafId) => {
+        state.listen.rafId = rafId;
+      }
+    });
+    setStatus(`${getSelectedListenInputLabel()} is playing through ${getSelectedListenOutputLabel()}.`);
+  } catch (error) {
+    if (audioElement) {
+      audioElement.pause();
+      audioElement.srcObject = null;
+    }
+
+    disconnectNode(source);
+    disconnectNode(analyser);
+    stopStream(stream);
+    stopListen();
+    setError("Could not start external device listening.", error);
+  }
+}
+
+function stopListen(message) {
+  cancelAnimationFrame(state.listen.rafId);
+
+  if (state.listen.audioElement) {
+    state.listen.audioElement.pause();
+    state.listen.audioElement.srcObject = null;
+  }
+
+  disconnectNode(state.listen.source);
+  disconnectNode(state.listen.analyser);
+  stopStream(state.listen.stream);
+  const muted = state.listen.muted;
+  state.listen = createEmptyListenState();
+  state.listen.muted = muted;
+
+  elements.listenMeterFill.style.width = "0%";
+  elements.listenLevelText.value = "0% (-inf dB)";
+  elements.toggleListen.textContent = "Start listening";
+  elements.toggleListen.classList.remove("is-active");
+
+  if (message) {
+    setStatus(message);
+  }
+}
+
+function getListenVolume() {
+  return Number(elements.listenGain.value) / 100;
+}
+
+function updateListenGain() {
+  updateSliderLabels();
+
+  if (state.listen.audioElement) {
+    state.listen.audioElement.volume = getListenVolume();
+  }
+}
+
+function toggleListenMute() {
+  state.listen.muted = !state.listen.muted;
+  elements.toggleListenMute.textContent = state.listen.muted ? "Unmute" : "Mute";
+  elements.toggleListenMute.setAttribute("aria-pressed", String(state.listen.muted));
+  elements.toggleListenMute.classList.toggle("is-muted", state.listen.muted);
+
+  if (state.listen.audioElement) {
+    state.listen.audioElement.muted = state.listen.muted;
+  }
+
+  setStatus(state.listen.muted ? "External listening muted." : "External listening unmuted.");
+}
+
+function handleListenLevel(level) {
+  if (!state.listen.stream || state.listen.stopping) {
+    return;
+  }
+
+  const now = performance.now();
+
+  if (level >= 98) {
+    if (!state.listen.pinnedSince) {
+      state.listen.pinnedSince = now;
+    }
+
+    if (now - state.listen.pinnedSince > 1700) {
+      state.listen.stopping = true;
+      stopListen("External listening auto-stopped because input level stayed at maximum.");
+    }
+
+    return;
+  }
+
+  state.listen.pinnedSince = 0;
+}
+
 async function togglePassthrough() {
   if (state.passthrough.stream) {
     stopPassthrough("Passthrough stopped.");
     return;
+  }
+
+  if (state.listen.stream) {
+    stopListen();
   }
 
   let stream = null;
@@ -854,6 +1128,16 @@ function handleDeviceSelectionChange(options = {}) {
   }
 }
 
+function handleListenDeviceSelectionChange() {
+  updateRouteCopy();
+  updateListenDiagnostic();
+  setControlsEnabled();
+
+  if (state.listen.stream) {
+    stopListen("Listening device selection changed. Listening stopped.");
+  }
+}
+
 function bindEvents() {
   elements.refreshDevices.addEventListener("click", () => refreshDevices());
   elements.inputDevice.addEventListener("change", () => handleDeviceSelectionChange({ inputChanged: true }));
@@ -862,12 +1146,17 @@ function bindEvents() {
   elements.playTts.addEventListener("click", playTts);
   elements.stopTts.addEventListener("click", () => stopTts());
   elements.toggleMonitor.addEventListener("click", toggleInputMonitor);
+  elements.listenInputDevice.addEventListener("change", handleListenDeviceSelectionChange);
+  elements.listenOutputDevice.addEventListener("change", handleListenDeviceSelectionChange);
+  elements.toggleListen.addEventListener("click", toggleListen);
+  elements.toggleListenMute.addEventListener("click", toggleListenMute);
   elements.togglePassthrough.addEventListener("click", togglePassthrough);
   elements.toggleMute.addEventListener("click", togglePassthroughMute);
   elements.frequency.addEventListener("input", updateSliderLabels);
   elements.toneVolume.addEventListener("input", updateSliderLabels);
   elements.ttsText.addEventListener("input", updateTtsTextMeta);
   elements.ttsVolume.addEventListener("input", updateTtsVolume);
+  elements.listenGain.addEventListener("input", updateListenGain);
   elements.passthroughGain.addEventListener("input", updatePassthroughGain);
 
   if (navigator.mediaDevices) {
@@ -880,6 +1169,7 @@ function bindEvents() {
   window.addEventListener("beforeunload", () => {
     stopTts();
     stopInputMonitor();
+    stopListen();
     stopPassthrough();
 
     if (state.audioContext) {

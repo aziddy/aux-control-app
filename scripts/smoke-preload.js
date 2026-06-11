@@ -1,6 +1,6 @@
 "use strict";
 
-const fakeDevices = [
+const defaultFakeDevices = [
   {
     deviceId: "input-built-in",
     groupId: "group-built-in",
@@ -39,6 +39,23 @@ const fakeDevices = [
   }
 ];
 
+let fakeDevices = defaultFakeDevices;
+const activeMockStreams = [];
+
+function createMockAudioStream() {
+  const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+  const audioContext = new AudioContextCtor();
+  const oscillator = audioContext.createOscillator();
+  const destination = audioContext.createMediaStreamDestination();
+
+  oscillator.frequency.value = 220;
+  oscillator.connect(destination);
+  oscillator.start();
+  activeMockStreams.push({ audioContext, oscillator });
+
+  return destination.stream;
+}
+
 Object.defineProperty(navigator, "mediaDevices", {
   configurable: true,
   value: {
@@ -46,8 +63,9 @@ Object.defineProperty(navigator, "mediaDevices", {
     async enumerateDevices() {
       return fakeDevices;
     },
-    async getUserMedia() {
-      return new MediaStream();
+    async getUserMedia(constraints) {
+      window.__lastUserMediaConstraints = constraints;
+      return createMockAudioStream();
     }
   }
 });
@@ -57,6 +75,13 @@ Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", {
   value: async function setSinkId(deviceId) {
     this.dataset.smokeSinkId = deviceId;
     window.__lastAudioSinkId = deviceId;
+  }
+});
+
+Object.defineProperty(window, "__setSmokeDevices", {
+  configurable: true,
+  value(devices) {
+    fakeDevices = devices;
   }
 });
 
